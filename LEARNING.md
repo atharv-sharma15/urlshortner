@@ -117,3 +117,25 @@ Docker has been installed as the first step
 - **`Address already in use` (`Errno 48`):** Only one process can bind to a given port at a time.
 - **`404 Not Found`:** Requested path isn't registered in the routing table (e.g., `/` or `/nothing`).
 - **`500 Internal Server Error`:** Unhandled Python exception inside an endpoint (e.g., `ZeroDivisionError` from `1/0`); server stays alive and logs the full traceback in the terminal.
+
+
+# Step 3: Create & Redirect (In-Memory)
+
+## Core Concepts
+- **Short code generation:** 6 random characters from 62 symbols (`a-z`, `A-Z`, `0-9` = `62^6 ≈ 56.8 billion` combinations) using `secrets.choice` (cryptographically secure).
+- **Collision handling:** Two random codes could theoretically match, so we loop (`while code in links`) until we get an unused code.
+- **Route ordering matters:** `@app.get('/health')` must be declared **before** `@app.get('/{code}')`, otherwise the catch-all `/{code}` would swallow `/health`.
+- **Pydantic validation:** Defining `url: HttpUrl` on `LinkIn(BaseModel)` automatically validates incoming JSON and returns `422 Unprocessable Entity` on invalid/missing input.
+- **Redirects:** `RedirectResponse(url, status_code=302)` sends HTTP `302` with a `Location` header; the browser automatically follows it.
+- **Why in-memory isn't enough:** A Python `dict` (`links = {}`) is wiped whenever the server restarts (and can't be shared across multiple server instances) — that's why we need a database.
+
+## Interview Q&A
+- **`301` vs. `302` (and why it matters for analytics):**
+  - **`301` (Moved Permanently):** Browsers **cache** the redirect. Future visits go straight to the destination without hitting your server — lower server load, but **you lose click counts/analytics** and can't easily change the target URL later.
+  - **`302` (Found / Temporary):** Browsers ask your server on **every click**, so you can accurately log click analytics and update/disable links anytime.
+- **Short code generation strategies (trade-offs):**
+  - **Random + collision check:** Unpredictable (users can't guess/enumerate other links or total link count), simple to start; requires checking uniqueness (DB unique constraint/retry), and collision probability rises as the keyspace fills.
+  - **Base62 of an auto-increment DB ID:** Guaranteed zero collisions and very short codes early on; **predictable/enumerable** (anyone can scrape `/1`, `/2`, `/3` and see your business volume), and harder to coordinate across multiple sharded databases.
+- **Why `random` is unsafe for security (vs. `secrets`):**
+  - Python's `random` uses a deterministic pseudo-random generator (Mersenne Twister) seeded predictably — an attacker observing outputs can predict future (or past) values.
+  - `secrets` uses the OS's cryptographically secure random generator (CSPRNG), making generated tokens/codes practically impossible to predict.
