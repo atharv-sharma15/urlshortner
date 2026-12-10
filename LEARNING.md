@@ -139,3 +139,27 @@ Docker has been installed as the first step
 - **Why `random` is unsafe for security (vs. `secrets`):**
   - Python's `random` uses a deterministic pseudo-random generator (Mersenne Twister) seeded predictably — an attacker observing outputs can predict future (or past) values.
   - `secrets` uses the OS's cryptographically secure random generator (CSPRNG), making generated tokens/codes practically impossible to predict.
+
+
+# Step 4: PostgreSQL in Docker & SQL Basics
+
+## Docker Compose & Volumes
+- **`docker-compose.yml`:** Declaratively defines multi-container services (image, env vars, ports, volumes) so you can start everything with `docker compose up -d` and stop with `docker compose down`.
+- **Docker Volume (`pgdata:/var/lib/postgresql/data`):** Stores database files **outside** the container's disposable filesystem so data survives container restarts (`docker compose down` → `up -d`). *(Note: `docker compose down -v` would delete the volume too.)*
+- **Useful commands:**
+  - `docker compose up -d` (start in background), `docker compose ps` (check status), `docker compose down` (stop & remove containers, keep volumes)
+  - `docker compose exec db psql -U app -d shortener` (open SQL shell inside container)
+  - Inside `psql`: `\dt` (list tables), `\d <table>` (describe columns/constraints), `\q` (quit)
+
+## Relational Database Constraints (Why They Matter)
+Database constraints enforce data integrity **at the database level**, even if application code has a bug:
+- **Primary Key (`PRIMARY KEY`):** Uniquely identifies every row in a table (cannot be `NULL` or duplicated; e.g., `id SERIAL PRIMARY KEY`).
+- **Foreign Key (`REFERENCES`):** Links a column to a primary key in another table, guaranteeing referential integrity (e.g., rejects `user_id = 999` if user `999` doesn't exist).
+- **Unique Constraint (`UNIQUE`):** Forbids duplicate values in a column (e.g., two links cannot share the same `code`).
+- **`NOT NULL`:** Forbids missing/null values in a column (e.g., `email TEXT UNIQUE NOT NULL`).
+
+## SQL Queries & Interview Q&A
+- **Primary Key vs. Foreign Key:** A **primary key** uniquely identifies a row *within its own table*; a **foreign key** references a primary key *in another table* to enforce a valid relationship between them.
+- **What is a `JOIN`?** Combines rows from two or more tables based on a related column (e.g., `practice_users u JOIN practice_links l ON l.user_id = u.id` returns each user's email alongside their short codes).
+- **What is `GROUP BY` + `COUNT(*)`?** Groups rows sharing a column value (e.g., `user_id`) and computes an aggregate per group (how many links each user created).
+- **Why use a Docker volume?** Containers are ephemeral—without a volume, recreating the container wipes all Postgres data.
