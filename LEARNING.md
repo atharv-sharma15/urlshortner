@@ -97,3 +97,23 @@ Docker has been installed as the first step
 - **Idempotency:** Repeating the exact same request 1 time vs. N times leaves the server in the **same final state**. `GET`, `PUT`, and `DELETE` are idempotent; `POST` is **not** (retrying `POST` creates duplicate records).
 - **`401` vs. `403`:** `401` = authentication failed (no valid identity); `403` = authorization failed (valid identity, no permission).
 - **Port:** A number (`0–65535`) identifying a specific service/program on a machine (IP = building address, port = apartment number). Common ports: `80` HTTP, `443` HTTPS, `8000` FastAPI, `5432` Postgres, `6379` Redis.
+
+
+# Step 2: Your First API (FastAPI + Uvicorn)
+
+## Web Server vs. Web Framework
+- **Web Server (`uvicorn`):** Listens on a port (e.g., `127.0.0.1:8000`), receives raw HTTP bytes over the network, passes requests to your Python app, and sends HTTP responses back.
+- **Web Framework (`FastAPI`):** Lets you write normal Python functions and map them to HTTP routes, handles request/response validation, JSON conversion, and auto-generates interactive docs at `/docs`.
+- **ASGI:** The standard interface that lets the server (Uvicorn) talk to the Python framework (FastAPI).
+
+## Key Mechanics
+- **Routing decorator (`@app.get('/health')`):** Registers a row in the app's routing table mapping `GET /health` to the `health()` function.
+- **`uvicorn main:app --reload`:**
+  - `main:app` = Python module `main.py`, FastAPI object `app`.
+  - `--reload` = watches files and auto-restarts on edits (**development only**).
+- **`requirements.txt`:** Generated via `pip freeze > requirements.txt` (inside activated `venv`) so anyone can recreate the exact same dependencies.
+
+## Failure Modes Observed
+- **`Address already in use` (`Errno 48`):** Only one process can bind to a given port at a time.
+- **`404 Not Found`:** Requested path isn't registered in the routing table (e.g., `/` or `/nothing`).
+- **`500 Internal Server Error`:** Unhandled Python exception inside an endpoint (e.g., `ZeroDivisionError` from `1/0`); server stays alive and logs the full traceback in the terminal.
