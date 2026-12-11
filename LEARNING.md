@@ -181,3 +181,26 @@ Database constraints enforce data integrity **at the database level**, even if a
 - **What is a database session?** One unit of work/conversation with the DB per request (`db.add` → `db.commit` → `db.refresh` → `db.close`).
 - **What is dependency injection?** FastAPI calls `get_db()` via `Depends(get_db)` and passes the session into the route, guaranteeing cleanup in `finally` and allowing tests to inject a test DB.
 - **What is connection pooling?** Reusing a pool of already-open DB connections across requests instead of opening a new TCP + Postgres auth connection on every request.
+
+
+# Step 6: Database Indexes & Query Speed
+
+## Recorded Benchmark Timings (1,000,000 rows in `links`)
+- **Indexed lookup (`WHERE code = md5('500000')`):** `___ ms` (`Index Scan` — `UNIQUE` auto-created an index)
+- **Unindexed lookup (`WHERE original_url = 'https://example.com/500000'`):** `___ ms` (`Seq Scan` — scanned all 1M rows)
+- **After `CREATE INDEX idx_links_url ON links (original_url)`:** `___ ms` (`Index Scan`)
+
+## Core Concepts
+- **Sequential Scan (`Seq Scan`, `O(n)`):** Postgres reads every row in the table one by one to find matches. Gets linearly slower as the table grows.
+- **Index Scan (`O(log n)`):** Postgres uses a separate sorted lookup structure (a **B-tree**) to jump directly to the matching row's disk location in a few hops.
+- **Automatic indexes:** Declaring a column `PRIMARY KEY` or `UNIQUE` automatically creates a B-tree index in Postgres (that's why `code` was already fast).
+
+## Interview Q&A
+- **What is a database index?** A separate sorted data structure (most commonly a B-tree) built on one or more columns that speeds up `SELECT`/`WHERE`/`JOIN`/`ORDER BY` lookups without scanning the entire table — just like the index at the back of a textbook.
+- **How does a B-tree work at a high level?** A balanced multi-way search tree where keys are kept sorted across pages/nodes. To find a value among 1,000,000 rows, Postgres starts at the root node and follows only ~3–4 child pointers down to the leaf page holding the row's pointer (`O(log n)`).
+- **What are the downsides of adding indexes?**
+  1. **Slower writes (`INSERT`, `UPDATE`, `DELETE`):** Every write must also update every index on that table.
+  2. **Extra disk & RAM usage:** Each index is stored separately on disk and competes for cache memory.
+  - *Rule of thumb:* Index columns you frequently filter/join/sort on, not every column.
+- **How do you find out why a query is slow?** Run **`EXPLAIN ANALYZE <query>`** — it executes the query and prints the exact query plan (e.g., `Seq Scan` vs. `Index Scan`), row estimates vs. actual rows, and real execution time in milliseconds.
+- **What does a composite index do?** An index on **multiple columns in a specific order**, e.g., `CREATE INDEX idx ON links (user_id, created_at)`. It speeds up queries filtering by `(user_id)` alone OR `(user_id AND created_at)` (and sorting by `created_at` per user), following the **leftmost-prefix rule** — it generally cannot help queries that filter *only* on `created_at` without `user_id`.
