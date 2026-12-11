@@ -163,3 +163,21 @@ Database constraints enforce data integrity **at the database level**, even if a
 - **What is a `JOIN`?** Combines rows from two or more tables based on a related column (e.g., `practice_users u JOIN practice_links l ON l.user_id = u.id` returns each user's email alongside their short codes).
 - **What is `GROUP BY` + `COUNT(*)`?** Groups rows sharing a column value (e.g., `user_id`) and computes an aggregate per group (how many links each user created).
 - **Why use a Docker volume?** Containers are ephemeral—without a volume, recreating the container wipes all Postgres data.
+
+
+# Step 5: PostgreSQL + SQLAlchemy + Layered Architecture
+
+## Layered Architecture (Separation of Concerns)
+- **`app/config.py`:** Environment configuration (`DATABASE_URL`, `BASE_URL`) via `os.getenv`.
+- **`app/db.py`:** SQLAlchemy `engine` (connection pool), `SessionLocal` factory, `Base` metadata registry, and `get_db()` generator for dependency injection.
+- **`app/models.py`:** SQLAlchemy ORM classes (`User`, `Link`) mapping Python classes to Postgres tables and constraints.
+- **`app/schemas.py`:** Pydantic request/response contracts (`LinkCreate`, `LinkOut`) — keeps API shapes separate from internal DB columns (e.g., `password_hash`).
+- **`app/services.py`:** Pure business logic (`make_code`, `create_link`, `get_link_by_code`) with zero HTTP/FastAPI coupling.
+- **`app/routes/`:** Thin HTTP handlers (`links.py`, `redirect.py`) using `APIRouter` and `Depends(get_db)`.
+- **`app/main.py`:** Wires routers together (`redirect.router` last so `/{code}` doesn't swallow `/health` or `/links`) and runs `Base.metadata.create_all(engine)`.
+
+## Interview Q&A
+- **What is an ORM and its downsides?** Maps Python classes/objects to SQL tables/rows and parameterizes queries (preventing SQL injection). Downsides: hides generated SQL (can cause N+1 query bugs) and complex queries can be cleaner/faster in raw SQL.
+- **What is a database session?** One unit of work/conversation with the DB per request (`db.add` → `db.commit` → `db.refresh` → `db.close`).
+- **What is dependency injection?** FastAPI calls `get_db()` via `Depends(get_db)` and passes the session into the route, guaranteeing cleanup in `finally` and allowing tests to inject a test DB.
+- **What is connection pooling?** Reusing a pool of already-open DB connections across requests instead of opening a new TCP + Postgres auth connection on every request.
