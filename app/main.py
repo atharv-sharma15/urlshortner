@@ -1,10 +1,13 @@
-from fastapi import FastAPI
-from app.db import Base, engine
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from app.routes import links, redirect
 
-Base.metadata.create_all(engine)
-
 app = FastAPI(title='URL Shortener')
+
+
+@app.exception_handler(Exception)
+async def unhandled(request: Request, exc: Exception):
+    return JSONResponse(status_code=500, content={'detail': 'Internal server error'})
 
 
 @app.get('/health')

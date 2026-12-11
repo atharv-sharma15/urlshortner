@@ -204,3 +204,25 @@ Database constraints enforce data integrity **at the database level**, even if a
   - *Rule of thumb:* Index columns you frequently filter/join/sort on, not every column.
 - **How do you find out why a query is slow?** Run **`EXPLAIN ANALYZE <query>`** — it executes the query and prints the exact query plan (e.g., `Seq Scan` vs. `Index Scan`), row estimates vs. actual rows, and real execution time in milliseconds.
 - **What does a composite index do?** An index on **multiple columns in a specific order**, e.g., `CREATE INDEX idx ON links (user_id, created_at)`. It speeds up queries filtering by `(user_id)` alone OR `(user_id AND created_at)` (and sorting by `created_at` per user), following the **leftmost-prefix rule** — it generally cannot help queries that filter *only* on `created_at` without `user_id`.
+
+
+# Step 7: Validation, Error Handling & Alembic Migrations
+
+## Migrations (Alembic)
+- **Why migrations?** Versioned Python scripts (`migrations/versions/`) track every schema change step-by-step like Git tracks code — teams never edit production tables manually, and changes can be replayed (`alembic upgrade head`) or rolled back (`alembic downgrade -1`).
+- **Key commands:**
+  - `alembic init migrations` (one-time setup)
+  - `alembic revision --autogenerate -m "..."` (diffs `Base.metadata` against Postgres and generates `upgrade()` + `downgrade()`)
+  - `alembic upgrade head` / `alembic downgrade -1` / `alembic current`
+- **Important:** Removed `Base.metadata.create_all(engine)` from `app/main.py` — Alembic is now the single source of truth for schema changes.
+
+## Validation, Race Conditions & Safe Errors
+- **Input validation at the edge (`app/schemas.py`):** Pydantic `HttpUrl` allows only `http://` and `https://` (blocking `javascript:alert(1)`, `ftp://`, and overly long URLs), and `Field(default=None, ge=1, le=365)` enforces `expires_in_days` bounds (`422` on invalid input).
+- **Redirect-loop guard (`app/routes/links.py`):** Compares `urlparse(url).netloc == urlparse(BASE_URL).netloc` and returns `400 Bad Request` so users can't shorten links pointing back to our own service.
+- **Race condition fix (`app/services.py`):** Check-then-insert (`SELECT` then `INSERT`) fails if two requests generate the same random code at the exact same millisecond. Instead, we attempt `INSERT`, let Postgres's `UNIQUE` constraint be the atomic judge, catch `IntegrityError`, call `db.rollback()`, and retry up to 5 times.
+- **`404 Not Found` vs. `410 Gone`:** `404` means the resource does not exist; `410` means it *did* exist but is permanently gone (expired link).
+- **Never leak internals (`app/main.py`):** A global `@app.exception_handler(Exception)` catches unexpected errors and returns a clean `500` JSON (`{"detail": "Internal server error"}`) instead of exposing stack traces, file paths, or SQL queries.
+
+## Interview Q&A
+- **What is a race condition?** A bug where two concurrent operations interleave in an unexpected order (e.g., two requests both pass a `SELECT` check for the same code before either commits). Solved by relying on an atomic DB constraint (`UNIQUE`) + retry on `IntegrityError`.
+- **What is an open redirect vulnerability?** When an application redirects users to an untrusted/unvalidated URL supplied by an attacker (often used in phishing or `javascript:` XSS payloads). Mitigated by strict `http`/`https` scheme validation, blocking self-redirects, and (in production) domain allowlists/blocklists or interstitial warnings.
